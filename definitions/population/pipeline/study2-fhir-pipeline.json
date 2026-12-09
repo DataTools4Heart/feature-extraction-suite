@@ -3,10 +3,10 @@
   "resourceType": "PopulationPipeline",
   "url": "https://datatools4heart.eu/cohorts/study2",
   "name": "study2_cohort",
-  "title": "Emergency Department Visits with Diagnosis of Heart Failure",
-  "description": "This cohort includes adult patients visiting the Emergency Department (whether or not the visit led to a hospital admission) with a heart failure diagnosis. The diagnosis is either coded on the Emergency Department encounter itself or registered within the 2 days before or the 2 days after the end of the visit (e.g. HF coded only at the hospital stay that followed the visit). The reference time point is the end of the Emergency Department visit.",
-  "version": "1.4",
-  "date": "2026-10-14",
+  "title": "Emergency Department Episodes with Diagnosis of Heart Failure",
+  "description": "This cohort includes adult patients with a heart failure diagnosis who came through the Emergency Department (ED). One row per ED episode, in one of three cases: (1) an ED visit that was not followed by a hospitalization (the row is the ED encounter); (2) an ED visit followed by a hospitalization starting during the visit or within 24 hours after its end (the row is the hospitalization, the ED encounter is not a separate row); (3) a hospitalization whose admission source is the ED (the row is the hospitalization). The reference time point is the end of the ED visit (case 1; its start when the visit has no end) or the start of the hospitalization (cases 2 and 3). The eligibility period runs from the start of the row's encounter to the end of that encounter (its start when it has no end).",
+  "version": "1.5",
+  "date": "2026-12-09",
   "status": "active",
   "publisher": "DataTools4Heart/AI4HF Team (SRDC Corp.)",
   "interface": "fhir",
@@ -16,9 +16,31 @@
   "entry": [
     {
       "name": "patientEmergencyEncounter",
-      "description": "Captures visits/encounters to the Emergency Department, having the encounter class EMER.",
+      "description": "Visits to the Emergency Department (encounter class EMER). Eligibility period: ED start to ED end (ED start when the visit has no end).",
       "resourceType": "Encounter",
       "query": "?class=EMER",
+      "entityLink": [
+        {
+          "entity": "pid",
+          "entityType": "Patient",
+          "searchParam": "patient",
+          "path": "subject.reference"
+        },
+        {
+          "entity": "encounterId",
+          "entityType": "Encounter",
+          "searchParam": "_id",
+          "path": "id"
+        }
+      ],
+      "eventTime": "Encounter.actualPeriod.start",
+      "exitTime": "(Encounter.actualPeriod.end.toDateTime() | Encounter.actualPeriod.start.toDateTime()).first()"
+    },
+    {
+      "name": "patientInpatientEncounter",
+      "description": "Hospitalizations (encounter class IMP). Only those coming from the ED are kept by the eligibility groups. Eligibility period: hospitalization start to its end (its start when it has no end).",
+      "resourceType": "Encounter",
+      "query": "?class=IMP",
       "entityLink": [
         {
           "entity": "pid",
@@ -39,10 +61,25 @@
   ],
   "eligibility": [
     {
-      "name": "adultsWithHeartFailureAtEdVisit",
-      "description": "Select all Patient resources who have a HF Condition resource categorized as encounter-diagnosis, coded on the Emergency Department encounter itself. Exclude Patients who are younger than 18 years old at the time of the visit.",
+      "name": "edVisitWithHeartFailureAtEdVisit",
+      "description": "Case 1, rule A: adult, ED visit not followed by a hospitalization within 24 hours, HF coded on the ED encounter.",
       "criteria": [
         {
+          "description": "Case 1 rows are ED encounters.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=EMER",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ]
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
           "resourceType": "Patient",
           "category": "exclusion",
           "entityLink": [
@@ -59,6 +96,26 @@
           }
         },
         {
+          "description": "Exclude ED visits followed by a hospitalization of the same patient starting during the visit or within 24 hours after its end (case 2: the hospitalization is the row). The eligibility exit time of an ED visit is its end (its start when it has no end).",
+          "resourceType": "Encounter",
+          "category": "exclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "path": "actualPeriod.start",
+            "start": "%eligibilityEventTime",
+            "end": "(%eligibilityExitTime + 24 hours)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis coded on the ED encounter itself.",
           "resourceType": "Condition",
           "category": "inclusion",
           "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
@@ -74,10 +131,25 @@
       ]
     },
     {
-      "name": "adultsWithHeartFailureAroundEdVisit",
-      "description": "Alternative path for patients whose HF Condition resource (categorized as encounter-diagnosis) is not linked to the Emergency Department encounter, but was registered within the 2 days before or the 2 days after the end of the visit (i.e. a window centred on the reference time point), e.g. HF coded at a visit shortly before the ED visit, or only at a hospital stay or any other visit following it. If the ED visit has no end time, its start time is used as its end. Exclude Patients who are younger than 18 years old at the time of the visit.",
+      "name": "edVisitWithHeartFailureAroundEdVisit",
+      "description": "Case 1, rule B: adult, ED visit not followed by a hospitalization within 24 hours, HF registered within the 2 days before or after the end of the ED visit.",
       "criteria": [
         {
+          "description": "Case 1 rows are ED encounters.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=EMER",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ]
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
           "resourceType": "Patient",
           "category": "exclusion",
           "entityLink": [
@@ -94,6 +166,26 @@
           }
         },
         {
+          "description": "Exclude ED visits followed by a hospitalization of the same patient starting during the visit or within 24 hours after its end (case 2: the hospitalization is the row). The eligibility exit time of an ED visit is its end (its start when it has no end).",
+          "resourceType": "Encounter",
+          "category": "exclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "path": "actualPeriod.start",
+            "start": "%eligibilityEventTime",
+            "end": "(%eligibilityExitTime + 24 hours)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis of the patient (on any encounter or none) with onset within the 2 days before or after the end of the ED visit.",
           "resourceType": "Condition",
           "category": "inclusion",
           "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
@@ -110,6 +202,260 @@
             "path": "Condition.onsetDateTime",
             "start": "(%eligibilityExitTime - 2 days)",
             "end": "(%eligibilityExitTime + 2 days)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "admissionAfterEdVisitWithHeartFailureAtAdmission",
+      "description": "Case 2, rule A: adult, hospitalization starting during an ED visit or within 24 hours after its end, HF coded on the hospitalization.",
+      "criteria": [
+        {
+          "description": "Case 2 rows are hospitalizations.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ]
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
+          "resourceType": "Patient",
+          "category": "exclusion",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "timeConstraint": {
+            "path": "birthDate.toDate()",
+            "start": "(%eligibilityEventTime - 18 years)"
+          }
+        },
+        {
+          "description": "Case 2: an ED visit of the same patient that started before the hospitalization and ended at most 24 hours before its start (or after it, when the two overlap). ED visits without an end use their start.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=EMER",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "path": "actualPeriod.where(start.toDateTime() <= %eligibilityEventTime).select((end.toDateTime() | start.toDateTime()).first())",
+            "start": "(%eligibilityEventTime - 24 hours)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis coded on the hospitalization itself.",
+          "resourceType": "Condition",
+          "category": "inclusion",
+          "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "encounter",
+              "path": "encounter.reference"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admissionAfterEdVisitWithHeartFailureAroundAdmission",
+      "description": "Case 2, rule B: adult, hospitalization starting during an ED visit or within 24 hours after its end, HF registered within the 2 days before or after the start of the hospitalization.",
+      "criteria": [
+        {
+          "description": "Case 2 rows are hospitalizations.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ]
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
+          "resourceType": "Patient",
+          "category": "exclusion",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "timeConstraint": {
+            "path": "birthDate.toDate()",
+            "start": "(%eligibilityEventTime - 18 years)"
+          }
+        },
+        {
+          "description": "Case 2: an ED visit of the same patient that started before the hospitalization and ended at most 24 hours before its start (or after it, when the two overlap). ED visits without an end use their start.",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=EMER",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "path": "actualPeriod.where(start.toDateTime() <= %eligibilityEventTime).select((end.toDateTime() | start.toDateTime()).first())",
+            "start": "(%eligibilityEventTime - 24 hours)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis of the patient (on any encounter or none) with onset within the 2 days before or after the start of the hospitalization (covers HF coded on the preceding ED visit).",
+          "resourceType": "Condition",
+          "category": "inclusion",
+          "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "searchParam": "onset-date",
+            "path": "Condition.onsetDateTime",
+            "start": "(%eligibilityEventTime - 2 days)",
+            "end": "(%eligibilityEventTime + 2 days)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "admissionFromEdWithHeartFailureAtAdmission",
+      "description": "Case 3, rule A: adult, hospitalization with admission source ED, HF coded on the hospitalization.",
+      "criteria": [
+        {
+          "description": "Case 3 rows are hospitalizations with admission source 'emd' (from the ED).",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "filter": "admission.admitSource.coding.where(code = 'emd').exists()"
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
+          "resourceType": "Patient",
+          "category": "exclusion",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "timeConstraint": {
+            "path": "birthDate.toDate()",
+            "start": "(%eligibilityEventTime - 18 years)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis coded on the hospitalization itself.",
+          "resourceType": "Condition",
+          "category": "inclusion",
+          "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "encounter",
+              "path": "encounter.reference"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "admissionFromEdWithHeartFailureAroundAdmission",
+      "description": "Case 3, rule B: adult, hospitalization with admission source ED, HF registered within the 2 days before or after the start of the hospitalization.",
+      "criteria": [
+        {
+          "description": "Case 3 rows are hospitalizations with admission source 'emd' (from the ED).",
+          "resourceType": "Encounter",
+          "category": "inclusion",
+          "query": "?class=IMP",
+          "entityLink": [
+            {
+              "entity": "encounterId",
+              "entityType": "Encounter",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "filter": "admission.admitSource.coding.where(code = 'emd').exists()"
+        },
+        {
+          "description": "Exclude patients younger than 18 years at the start of the row's encounter.",
+          "resourceType": "Patient",
+          "category": "exclusion",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "_id",
+              "path": "id"
+            }
+          ],
+          "timeConstraint": {
+            "path": "birthDate.toDate()",
+            "start": "(%eligibilityEventTime - 18 years)"
+          }
+        },
+        {
+          "description": "HF encounter-diagnosis of the patient (on any encounter or none) with onset within the 2 days before or after the start of the hospitalization (covers HF coded on the preceding ED visit).",
+          "resourceType": "Condition",
+          "category": "inclusion",
+          "query": "?category=encounter-diagnosis&code:below=http://hl7.org/fhir/sid/icd-10|I50,http://hl7.org/fhir/sid/icd-10|I11.0,http://hl7.org/fhir/sid/icd-10|I13.0,http://hl7.org/fhir/sid/icd-10|I13.2,http://hl7.org/fhir/sid/icd-10|I26.0,http://hl7.org/fhir/sid/icd-10|I09.81,http://hl7.org/fhir/sid/icd-10|I97.13",
+          "entityLink": [
+            {
+              "entity": "pid",
+              "entityType": "Patient",
+              "searchParam": "patient",
+              "path": "subject.reference"
+            }
+          ],
+          "timeConstraint": {
+            "searchParam": "onset-date",
+            "path": "Condition.onsetDateTime",
+            "start": "(%eligibilityEventTime - 2 days)",
+            "end": "(%eligibilityEventTime + 2 days)"
           }
         }
       ]

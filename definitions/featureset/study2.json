@@ -5,8 +5,8 @@
   "title": "Dataset for Clinical Study 2 of DataTools4Heart/AI4HF.",
   "description": "Dataset for Clinical Study 2 of DataTools4Heart and AI4HF projects.",
   "status": "active",
-  "version": "2.3",
-  "date": "2026-11-03",
+  "version": "2.4",
+  "date": "2026-12-09",
   "publisher": "DT4H/AI4HF Team (SRDC Corp.)",
   "entity": [
     {
@@ -20,7 +20,7 @@
   ],
   "sampling": [
     {
-      "description": "Use the end time of encounters as the reference time point",
+      "description": "Reference time point: the end of the ED visit for ED encounters (case 1; the start when the visit has no end), the start of the hospitalization for inpatient encounters (cases 2 and 3). Features in the 'during the visit or from 48 hours before to 24 hours after the reference time point' window extend 24 hours beyond it (join offset %referenceTimePoint + 24h with allowOffsetAfterReference), so they overlap the first 24 hours of the outcome period. Outcomes are counted after the reference time point.",
       "events": [
         {
           "url": "https://datatools4heart.eu/feature-groups/encounters",
@@ -30,7 +30,7 @@
               "encounterId": "encounterId"
             }
           },
-          "eventTime": "endTime"
+          "eventTime": "iif(encounterClass = 'IMP', startTime, iif(endTime.exists(), endTime, startTime))"
         }
       ]
     }
@@ -38,7 +38,7 @@
   "secondaryTimePoint": [
     {
       "name": "edWindowStart",
-      "description": "Start of the 'during the ED visit or in the 48 hours before the reference time point' window: the earlier of the ED visit start and 48 hours before the end of the ED visit (the reference time point).",
+      "description": "Start of the 'during the visit or from 48 hours before to 24 hours after the reference time point' window: the earlier of the encounter start and 48 hours before the reference time point. The window ends 24 hours after the reference time point (join offset %referenceTimePoint + 24h with allowOffsetAfterReference). For hospitalizations (cases 2 and 3) the reference is the encounter start, so the window is [start - 48h, start + 24h]; for ED visits (case 1) it is [min(ED start, ED end - 48h), ED end + 24h].",
       "isPast": true,
       "select": "earliest",
       "events": [
@@ -93,11 +93,12 @@
         },
         {
           "name": "admissionSource",
-          "description": "Admission source"
+          "description": "Admission source recorded on the row's own encounter. Hidden: the dataset column is the combined feature admissionSource, which takes it from the linked ED visit for case 2 rows.",
+          "visible": false
         },
         {
           "name": "emsTransport",
-          "description": "Whether the patient was transported to the hospital by Emergency Medical Services (EMS). In cohorts where transportation-type information is captured, a patient with no recorded transportation type defaults to \"no\"; in cohorts where no patient has transportation-type information at all, a missing value is randomly assigned \"yes\" or \"no\".",
+          "description": "Whether the row's own encounter records an arrival by Emergency Medical Services (EMS). Hidden: the dataset column is the combined feature emsTransport, which takes it from the linked ED visit for case 2 rows. In cohorts where transportation-type information is captured, a missing value defaults to \"no\"; in cohorts where no patient has transportation-type information at all, a missing value is randomly assigned \"yes\" or \"no\".",
           "value": {
             "path": "transportationType = 'ems-transport'",
             "dataType": "boolean"
@@ -120,7 +121,8 @@
                 }
               }
             ]
-          }
+          },
+          "visible": false
         },
         {
           "name": "admissionYear",
@@ -128,9 +130,9 @@
         },
         {
           "name": "lengthOfStay",
-          "description": "The total number of days the patient has been hospitalized",
+          "description": "Length of the row's encounter in days, from its start to its end: the ED visit in case 1, the hospitalization in cases 2 and 3. Empty when the encounter has no end.",
           "value": {
-            "path": "utl:getPeriod(%eventTime, %referenceTimePoint, 'days')",
+            "path": "utl:getPeriod(startTime, endTime, 'days')",
             "dataType": "integer"
           }
         },
@@ -283,7 +285,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "systolicBpDuringEncounter",
@@ -293,7 +297,7 @@
       "feature": [
         {
           "name": "value",
-          "description": "Latest value of the systolic blood pressure measured during the ED visit or in the 48 hours before its end, restricted to physiologically plausible readings (20-250 mmHg) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
+          "description": "Latest value of the systolic blood pressure measured during the visit or from 48 hours before to 24 hours after the reference time point, restricted to physiologically plausible readings (20-250 mmHg) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
@@ -317,7 +321,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "heartRateDuringEncounter",
@@ -327,7 +333,7 @@
       "feature": [
         {
           "name": "value",
-          "description": "Latest value of the heart rate measured during the ED visit or in the 48 hours before its end, restricted to physiologically plausible readings (0-220 bpm) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
+          "description": "Latest value of the heart rate measured during the visit or from 48 hours before to 24 hours after the reference time point, restricted to physiologically plausible readings (0-220 bpm) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
@@ -351,7 +357,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "oxygenSaturationDuringEncounter",
@@ -361,7 +369,7 @@
       "feature": [
         {
           "name": "value",
-          "description": "Latest value of the oxygen saturation measured during the ED visit or in the 48 hours before its end, restricted to physiologically plausible readings (0-100%) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
+          "description": "Latest value of the oxygen saturation measured during the visit or from 48 hours before to 24 hours after the reference time point, restricted to physiologically plausible readings (0-100%) so an implausible reading can neither be used directly nor contaminate the 3-year fallback average. If missing (including because the only recorded reading was out of range), falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
@@ -385,7 +393,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "pivot": {
         "name": "codes",
@@ -433,7 +443,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "oxygenSaturation",
@@ -492,7 +504,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "troponin",
@@ -502,7 +516,7 @@
       "feature": [
         {
           "name": "aboveUln",
-          "description": "Whether the last troponin measurement (any of the I/T, high-sensitivity/standard subtypes) recorded during the ED visit or in the 48 hours before its end is above its upper limit of normal, per the lab-reported interpretation flag. If missing, falls back to the same interpretation-based flag for the last troponin measurement of any subtype recorded over the three years preceding the reference time point; if still missing, falls back to a random true/false assignment.",
+          "description": "Whether the last troponin measurement (any of the I/T, high-sensitivity/standard subtypes) recorded during the visit or from 48 hours before to 24 hours after the reference time point is above its upper limit of normal, per the lab-reported interpretation flag. If missing, falls back to the same interpretation-based flag for the last troponin measurement of any subtype recorded over the three years preceding the reference time point; if still missing, falls back to a random true/false assignment.",
           "value": {
             "path": "interpretation.select($this = 'HH' or $this = 'H' or $this = 'HU').anyTrue()",
             "dataType": "boolean"
@@ -532,7 +546,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "potassiumDuringEncounter",
@@ -542,7 +558,7 @@
       "feature": [
         {
           "name": "value",
-          "description": "Latest value of the potassium measured during the ED visit or in the 48 hours before its end. If missing, falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
+          "description": "Latest value of the potassium measured during the visit or from 48 hours before to 24 hours after the reference time point. If missing, falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
@@ -566,7 +582,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "creatBSDuringEncounter",
@@ -576,7 +594,7 @@
       "feature": [
         {
           "name": "value",
-          "description": "Latest value of the creatinine in Serum or Plasma measured during the ED visit or in the 48 hours before its end. If missing, falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
+          "description": "Latest value of the creatinine in Serum or Plasma measured during the visit or from 48 hours before to 24 hours after the reference time point. If missing, falls back to the average of the last 2 values recorded over the three years preceding the reference time point; if still missing, falls back to a random value drawn from the interquartile range (25th-75th percentile) of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
@@ -600,7 +618,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "pivot": {
         "name": "codes",
@@ -733,7 +753,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "ldl",
@@ -765,7 +787,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "potassium",
@@ -797,7 +821,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "sodium",
@@ -829,7 +855,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "albuminBS",
@@ -861,7 +889,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "hba1c%",
@@ -893,7 +923,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "hba1c",
@@ -925,7 +957,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "pivot": {
         "name": "code",
@@ -1056,7 +1090,7 @@
       "feature": [
         {
           "name": "display",
-          "description": "Whether the symptom was present during the ED visit or in the 48 hours before its end",
+          "description": "Whether the symptom was present during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "code.exists()",
             "dataType": "boolean"
@@ -1077,12 +1111,22 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "feature": [
         {
           "name": "categorizedValue",
-          "description": "Severity of hyperkalemia: LOINC 2823-3, latest value during the ED visit or in the 48 hours before its end"
+          "description": "Severity of hyperkalemia: LOINC 2823-3, first and latest value during the visit or from 48 hours before to 24 hours after the reference time point",
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "first",
+                "last"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -1221,12 +1265,14 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "feature": [
         {
           "name": "ecg_qrs_duration",
-          "description": "QRS wave (LOINC: 8633-0 (ms)) duration values measured during the ED visit or in the 48 hours before its end.",
+          "description": "QRS wave (LOINC: 8633-0 (ms)) duration values measured during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1242,7 +1288,7 @@
         },
         {
           "name": "ecg_qrs_axis",
-          "description": "QRS wave axis (LOINC: 8632-2 (deg)) values measured during the ED visit or in the 48 hours before its end.",
+          "description": "QRS wave axis (LOINC: 8632-2 (deg)) values measured during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1258,7 +1304,7 @@
         },
         {
           "name": "ecg_qt_duration_corrected",
-          "description": "QT wave corrected: (DT4H: bazett (ms)) duration values measured during the ED visit or in the 48 hours before its end.",
+          "description": "QT wave corrected: (DT4H: bazett (ms)) duration values measured during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1274,7 +1320,7 @@
         },
         {
           "name": "ecg_st",
-          "description": "ST-elevation: (SNOMED CT 164931005) value (true/false) observed during the ED visit or in the 48 hours before its end.",
+          "description": "ST-elevation: (SNOMED CT 164931005) value (true/false) observed during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1286,7 +1332,7 @@
         },
         {
           "name": "ecg_ischemia_without_st",
-          "description": "Ischemia without st-elevation: (SNOMED CT 52674009) value (true/false) observed during the ED visit or in the 48 hours before its end.",
+          "description": "Ischemia without st-elevation: (SNOMED CT 52674009) value (true/false) observed during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1298,7 +1344,7 @@
         },
         {
           "name": "ecg_type_of_rhythms",
-          "description": "Type of rhythm (LOINC 76281-5) value observed during the ED visit or in the 48 hours before its end.",
+          "description": "Type of rhythm (LOINC 76281-5) value observed during the visit or from 48 hours before to 24 hours after the reference time point.",
           "temporalAgg": [
             {
               "aggOp": [
@@ -1445,7 +1491,9 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%eventTime - 48h"
+        "duration": "%eventTime - 48h",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "edVisit",
@@ -1455,14 +1503,22 @@
       "feature": [
         {
           "name": "nyha",
-          "description": "Most recent New York Heart Association (NYHA) assessment value, recorded as a LOINC code, during the ED visit or in the 48 hours before the ED visit start. If missing, falls back to a value randomly drawn from the categorical distribution of this feature within the population currently being extracted.",
+          "description": "First and latest New York Heart Association (NYHA) assessment value, recorded as a LOINC code, from 48 hours before the start of the visit up to 24 hours after the reference time point. If missing, falls back to a value randomly drawn from the categorical distribution of this feature within the population currently being extracted.",
           "missing": {
             "strategies": [
               {
                 "type": "populationCategorical"
               }
             ]
-          }
+          },
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "first",
+                "last"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -1472,12 +1528,22 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "feature": [
         {
           "name": "categorizedValue",
-          "description": "Severity of chronic kidney disease: LOINC 69405-9, latest value during the ED visit or in the 48 hours before its end"
+          "description": "Severity of chronic kidney disease: LOINC 69405-9, first and latest value during the visit or from 48 hours before to 24 hours after the reference time point",
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "first",
+                "last"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -1493,7 +1559,7 @@
         {
           "name": "hfOnEdEncounter",
           "visible": false,
-          "description": "Whether a heart failure encounter diagnosis (I50, I11.0, I13.0, I13.2, I26.0, I09.81, I97.13) is coded on the Emergency Department encounter itself, i.e. the first study 2 eligibility rule. Used by identifiedFromEdVisit.",
+          "description": "Whether a heart failure encounter diagnosis (I50, I11.0, I13.0, I13.2, I26.0, I09.81, I97.13) is coded on the row's own encounter (the ED visit in case 1, the hospitalization in cases 2 and 3), i.e. the population's rule A. Used by identifiedFromEdVisit.",
           "value": {
             "path": "primaryReasonCodes.select($this.startsWith('I50') or $this.startsWith('I11.0') or $this.startsWith('I13.0') or $this.startsWith('I13.2') or $this.startsWith('I26.0') or $this.startsWith('I09.81') or $this.startsWith('I97.13')).anyTrue()",
             "dataType": "boolean"
@@ -1569,12 +1635,14 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "feature": [
         {
           "name": "ap_during",
-          "description": "Whether the patient has angina pectoris during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has angina pectoris during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I20')).anyTrue()",
             "dataType": "boolean"
@@ -1589,7 +1657,7 @@
         },
         {
           "name": "af_during",
-          "description": "Whether the patient has atrial fibrillation during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has atrial fibrillation during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I48')).anyTrue()",
             "dataType": "boolean"
@@ -1604,7 +1672,7 @@
         },
         {
           "name": "cm_during",
-          "description": "Whether the patient has cardiomyopathy during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has cardiomyopathy during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I42') or $this.startsWith('I43')).anyTrue()",
             "dataType": "boolean"
@@ -1619,7 +1687,7 @@
         },
         {
           "name": "dysl_during",
-          "description": "Whether the patient has dyslipidemia during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has dyslipidemia during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('E78')).anyTrue()",
             "dataType": "boolean"
@@ -1634,7 +1702,7 @@
         },
         {
           "name": "hf_during",
-          "description": "Whether the patient has heart failure during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has heart failure during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I50') or $this.startsWith('I11.0') or $this.startsWith('I13.0') or $this.startsWith('I13.2') or $this.startsWith('I26.0') or $this.startsWith('I09.81') or $this.startsWith('I97.13') or $this.startsWith('I25.5')).anyTrue()",
             "dataType": "boolean"
@@ -1649,7 +1717,7 @@
         },
         {
           "name": "hyp_during",
-          "description": "Whether the patient has hypertension during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has hypertension during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I10') or $this.startsWith('I11.0') or $this.startsWith('I12') or $this.startsWith('I13') or $this.startsWith('I15') or $this.startsWith('I16')).anyTrue()",
             "dataType": "boolean"
@@ -1664,7 +1732,7 @@
         },
         {
           "name": "ihd_during",
-          "description": "Whether the patient has ischemic heart disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has ischemic heart disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I20') or $this.startsWith('I21') or $this.startsWith('I22') or $this.startsWith('I23') or $this.startsWith('I24') or $this.startsWith('I25')).anyTrue()",
             "dataType": "boolean"
@@ -1679,7 +1747,7 @@
         },
         {
           "name": "mi_during",
-          "description": "Whether the patient has myocardial infarction during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has myocardial infarction during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I21') or $this.startsWith('I22')).anyTrue()",
             "dataType": "boolean"
@@ -1694,7 +1762,7 @@
         },
         {
           "name": "pad_during",
-          "description": "Whether the patient has peripheral artery disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has peripheral artery disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I7')).anyTrue() and icd10Codes.select($this.startsWith('C71')).allFalse()",
             "dataType": "boolean"
@@ -1709,7 +1777,7 @@
         },
         {
           "name": "stroke_during",
-          "description": "Whether the patient has stroke during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has stroke during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I60') or $this.startsWith('I61') or $this.startsWith('I62') or $this.startsWith('I63') or $this.startsWith('I64')).anyTrue()",
             "dataType": "boolean"
@@ -1724,7 +1792,7 @@
         },
         {
           "name": "tia_during",
-          "description": "Whether the patient has transient ischemic attack during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has transient ischemic attack during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('G45.8') or $this.startsWith('G45.9') or $this.startsWith('I63.9')).anyTrue()",
             "dataType": "boolean"
@@ -1739,7 +1807,7 @@
         },
         {
           "name": "vd_during",
-          "description": "Whether the patient has valvular disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has valvular disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('A52.0') or $this.startsWith('I05') or $this.startsWith('I06') or $this.startsWith('I07') or $this.startsWith('I08') or $this.startsWith('I09.1') or $this.startsWith('I09.8') or $this.startsWith('I34') or $this.startsWith('I35') or $this.startsWith('I36') or $this.startsWith('I37') or $this.startsWith('I38') or $this.startsWith('I39') or $this.startsWith('Q23.0') or $this.startsWith('Q23.1') or $this.startsWith('Q23.2') or $this.startsWith('Q23.3') or $this.startsWith('Z95.2') or $this.startsWith('Z95.3') or $this.startsWith('Z95.4')).anyTrue()",
             "dataType": "boolean"
@@ -1754,7 +1822,7 @@
         },
         {
           "name": "revasc_during",
-          "description": "Whether the patient has revascularized CABG, PCI during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has revascularized CABG, PCI during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('Z95.5')).anyTrue()",
             "dataType": "boolean"
@@ -1769,7 +1837,7 @@
         },
         {
           "name": "devices_during",
-          "description": "Whether the patient has cardiac and vascular implants and grafts during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has cardiac and vascular implants and grafts during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('Z95.0') or $this.startsWith('Z95.8')).anyTrue()",
             "dataType": "boolean"
@@ -1784,7 +1852,7 @@
         },
         {
           "name": "aidshiv_during",
-          "description": "Whether the patient has AIDS or HIV during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has AIDS or HIV during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('B20') or $this.startsWith('B21') or $this.startsWith('B22') or $this.startsWith('B23') or $this.startsWith('B24')).anyTrue()",
             "dataType": "boolean"
@@ -1799,7 +1867,7 @@
         },
         {
           "name": "copd_during",
-          "description": "Whether the patient has COPD during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has COPD during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('J40') or $this.startsWith('J41') or $this.startsWith('J42') or $this.startsWith('J43') or $this.startsWith('J44')).anyTrue()",
             "dataType": "boolean"
@@ -1814,7 +1882,7 @@
         },
         {
           "name": "diabetes_during",
-          "description": "Whether the patient has diabetes mellitus during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has diabetes mellitus during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('E10') or $this.startsWith('E11') or $this.startsWith('E12') or $this.startsWith('E13') or $this.startsWith('E14')).anyTrue()",
             "dataType": "boolean"
@@ -1829,7 +1897,7 @@
         },
         {
           "name": "dem_during",
-          "description": "Whether the patient has dementia during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has dementia during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('F00') or $this.startsWith('F01') or $this.startsWith('F02') or $this.startsWith('F03') or $this.startsWith('F05.1') or $this.startsWith('G30') or $this.startsWith('G31.1')).anyTrue()",
             "dataType": "boolean"
@@ -1844,7 +1912,7 @@
         },
         {
           "name": "dep_during",
-          "description": "Whether the patient has depression during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has depression during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('F20.4') or $this.startsWith('F31.3') or $this.startsWith('F31.4') or $this.startsWith('F31.5') or $this.startsWith('F32') or $this.startsWith('F33') or $this.startsWith('F34.1') or $this.startsWith('F41.2') or $this.startsWith('F43.2')).anyTrue()",
             "dataType": "boolean"
@@ -1859,7 +1927,7 @@
         },
         {
           "name": "dia_during",
-          "description": "Whether the patient has dialysis during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has dialysis during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('Z49.01') or $this.startsWith('Z49.02')).anyTrue()",
             "dataType": "boolean"
@@ -1874,7 +1942,7 @@
         },
         {
           "name": "hyperthyroid_during",
-          "description": "Whether the patient has hyperthyroidism during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has hyperthyroidism during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('E05')).anyTrue()",
             "dataType": "boolean"
@@ -1889,7 +1957,7 @@
         },
         {
           "name": "hypothyroid_during",
-          "description": "Whether the patient has hypothyroidism during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has hypothyroidism during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('E00') or $this.startsWith('E01') or $this.startsWith('E02') or $this.startsWith('E03') or $this.startsWith('E89.0')).anyTrue()",
             "dataType": "boolean"
@@ -1904,7 +1972,7 @@
         },
         {
           "name": "ibd_during",
-          "description": "Whether the patient has inflammable bowel disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has inflammable bowel disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('K50') or $this.startsWith('K51') or $this.startsWith('K52')).anyTrue()",
             "dataType": "boolean"
@@ -1919,7 +1987,7 @@
         },
         {
           "name": "ld_during",
-          "description": "Whether the patient has liver disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has liver disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('B18') or $this.startsWith('I85') or $this.startsWith('I86.4') or $this.startsWith('I98.2') or $this.startsWith('K70') or $this.startsWith('K71.1') or $this.startsWith('K71.3') or $this.startsWith('K71.4') or $this.startsWith('K71.5') or $this.startsWith('K71.7') or $this.startsWith('K72') or $this.startsWith('K73') or $this.startsWith('K74') or $this.startsWith('K76.0') or $this.startsWith('K76.2') or $this.startsWith('K76.3') or $this.startsWith('K76.4') or $this.startsWith('K76.5') or $this.startsWith('K76.6') or $this.startsWith('K76.7') or $this.startsWith('K76.8') or $this.startsWith('K76.9') or $this.startsWith('Z94.4')).anyTrue()",
             "dataType": "boolean"
@@ -1934,7 +2002,7 @@
         },
         {
           "name": "mc_during",
-          "description": "Whether the patient has malignant cancer during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has malignant cancer during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('C0') or $this.startsWith('C1') or $this.startsWith('C2') or $this.startsWith('C3') or $this.startsWith('C4') or $this.startsWith('C5') or $this.startsWith('C6') or $this.startsWith('C9')).anyTrue() or (icd10Codes.select($this.startsWith('C7')).anyTrue() and icd10Codes.select($this.startsWith('C77')).allFalse() and icd10Codes.select($this.startsWith('C78')).allFalse() and icd10Codes.select($this.startsWith('C79')).allFalse())  or (icd10Codes.select($this.startsWith('C8')).anyTrue() and icd10Codes.select($this.startsWith('C80')).allFalse())",
             "dataType": "boolean"
@@ -1949,7 +2017,7 @@
         },
         {
           "name": "osa_during",
-          "description": "Whether the patient has obstructive sleep apnea during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has obstructive sleep apnea during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('G47.3')).anyTrue()",
             "dataType": "boolean"
@@ -1964,7 +2032,7 @@
         },
         {
           "name": "rd_during",
-          "description": "Whether the patient has rheumatic disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has rheumatic disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('M05') or $this.startsWith('M06') or $this.startsWith('M31.5') or $this.startsWith('M32') or $this.startsWith('M33') or $this.startsWith('M34') or $this.startsWith('M35.1') or $this.startsWith('M35.3') or $this.startsWith('M36.0')).anyTrue()",
             "dataType": "boolean"
@@ -1979,7 +2047,7 @@
         },
         {
           "name": "ckd_chronic_during",
-          "description": "Whether the patient has renal disease chronic during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has renal disease chronic during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('N18') or $this.startsWith('N19') or $this.startsWith('Z99.2') or $this.startsWith('Z49')).anyTrue()",
             "dataType": "boolean"
@@ -1994,7 +2062,7 @@
         },
         {
           "name": "myocarditis_during",
-          "description": "Whether the patient has myocarditis during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has myocarditis during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I40') or $this.startsWith('I41')).anyTrue()",
             "dataType": "boolean"
@@ -2009,7 +2077,7 @@
         },
         {
           "name": "pericardial_during",
-          "description": "Whether the patient has pericardial disease during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has pericardial disease during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('I30') or $this.startsWith('I31') or $this.startsWith('I32')).anyTrue()",
             "dataType": "boolean"
@@ -2024,7 +2092,7 @@
         },
         {
           "name": "substance_abuse_during",
-          "description": "Whether the patient has substance abuse during the ED visit or in the 48 hours before its end.",
+          "description": "Whether the patient has substance abuse during the visit or from 48 hours before to 24 hours after the reference time point.",
           "value": {
             "path": "icd10Codes.select($this.startsWith('F1')).anyTrue()",
             "dataType": "boolean"
@@ -2521,12 +2589,14 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "feature": [
         {
           "name": "rasi",
-          "description": "Whether renin–angiotensin system inhibitor administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether renin–angiotensin system inhibitor administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'RASi').anyTrue() or (medicationCodes.select($this.startsWith('C09AA') or $this.startsWith('C09B') or $this.startsWith('C09CA') or $this.startsWith('C09D') or $this.startsWith('C09X')).anyTrue())",
             "dataType": "boolean"
@@ -2541,7 +2611,7 @@
         },
         {
           "name": "ace_inhibitors_arb_use",
-          "description": "Whether ACE Inhibitors / ARB administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether ACE Inhibitors / ARB administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ACEI' or $this = 'ARB').anyTrue() or (medicationCodes.select($this.startsWith('C09AA') or $this.startsWith('C09BA') or $this.startsWith('C09BB02') or $this.startsWith('C09BB03') or $this.startsWith('C09BB04') or $this.startsWith('C09BB05') or $this.startsWith('C09BB06') or $this.startsWith('C09BB07') or $this.startsWith('C09BB08') or $this.startsWith('C09BB09') or $this.startsWith('C09BB010') or $this.startsWith('C09BB011') or $this.startsWith('C09BB012') or $this.startsWith('C09BX01') or $this.startsWith('C09BX02') or $this.startsWith('C09BX03') or $this.startsWith('C09BX04') or $this.startsWith('C09BX05') or $this.startsWith('C09CA') or $this.startsWith('C09DA') or $this.startsWith('C09DB') or $this.startsWith('C09DX01') or $this.startsWith('C09DX02') or $this.startsWith('C09DX03') or $this.startsWith('C09DX05') or $this.startsWith('C09DX06') or $this.startsWith('C09DX07') or $this.startsWith('C09DX04')).anyTrue())",
             "dataType": "boolean"
@@ -2556,7 +2626,7 @@
         },
         {
           "name": "arni",
-          "description": "Whether angiotensin receptor-neprilysin inhibitor (ARNi) administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin receptor-neprilysin inhibitor (ARNi) administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ARNI').anyTrue() or (medicationCodes.select($this = 'C09DX04').anyTrue())",
             "dataType": "boolean"
@@ -2571,7 +2641,7 @@
         },
         {
           "name": "acei",
-          "description": "Whether angiotensin-converting enzyme (ACE)-inhibitors administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin-converting enzyme (ACE)-inhibitors administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ACEI').anyTrue() or (medicationCodes.select($this.startsWith('C09AA') or $this.startsWith('C09BA') or $this.startsWith('C09BB') or $this.startsWith('C09BX')).anyTrue())",
             "dataType": "boolean"
@@ -2586,7 +2656,7 @@
         },
         {
           "name": "arb",
-          "description": "Whether angiotensin receptor blocker (ARB) administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin receptor blocker (ARB) administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ARB').anyTrue() or (medicationCodes.select($this.startsWith('C09C') or $this.startsWith('C09D')).anyTrue())",
             "dataType": "boolean"
@@ -2601,7 +2671,7 @@
         },
         {
           "name": "mra",
-          "description": "Whether mineralcorticoid receptor antagonist administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether mineralcorticoid receptor antagonist administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'MRA').anyTrue() or (medicationCodes.select($this.startsWith('C03DA') or $this.startsWith('C03EA') or $this.startsWith('C03EB')).anyTrue())",
             "dataType": "boolean"
@@ -2616,7 +2686,7 @@
         },
         {
           "name": "diuretics",
-          "description": "Whether diuretics administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether diuretics administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Diuretics').anyTrue() or (medicationCodes.select($this.startsWith('C03BA82')).allFalse() and medicationCodes.select($this.startsWith('C03A') or $this.startsWith('C03D') or $this.startsWith('C03E') or $this.startsWith('C03XA') or $this.startsWith('C03BA') or $this.startsWith('C03BB') or $this.startsWith('C03CA') or $this.startsWith('C03CB') or $this.startsWith('C03CC') or $this.startsWith('C03CX') or $this.startsWith('C07BA') or $this.startsWith('C07BB') or $this.startsWith('C07CA') or $this.startsWith('C07CB') or $this.startsWith('C07CG') or $this.startsWith('C07DZ') or $this.startsWith('C07DB') or $this.startsWith('C08GA') or $this.startsWith('C09BA') or $this.startsWith('C09BX') or $this.startsWith('C09DA') or $this.startsWith('C09DX') or $this.startsWith('C02LA') or $this.startsWith('C02LB') or $this.startsWith('C02LC') or $this.startsWith('C02LG') or $this.startsWith('C02LK') or $this.startsWith('C02LL') or $this.startsWith('C02LX')).anyTrue())",
             "dataType": "boolean"
@@ -2631,7 +2701,7 @@
         },
         {
           "name": "diuretics_loop",
-          "description": "Whether Loop diuretics administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether Loop diuretics administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'LD').anyTrue() or (medicationCodes.select($this.startsWith('C03CA')).anyTrue())",
             "dataType": "boolean"
@@ -2646,7 +2716,7 @@
         },
         {
           "name": "anti_coag",
-          "description": "Whether anticoagulant agents administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether anticoagulant agents administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'OAC').anyTrue() or (medicationCodes.select($this.startsWith('B01AA') or $this.startsWith('B01AB') or $this.startsWith('B01AX04') or $this.startsWith('B01AX05') or $this.startsWith('B01AF') or $this.startsWith('B01AE') or $this.startsWith('B01AX01') or $this.startsWith('B01AD12') or $this.startsWith('B01AB02')).anyTrue())",
             "dataType": "boolean"
@@ -2661,7 +2731,7 @@
         },
         {
           "name": "anti_plat",
-          "description": "Whether antiplatelet agents administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether antiplatelet agents administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('B01AC13') or $this.startsWith('B01AC17') or $this.startsWith('B01AC16') or $this.startsWith('B01AC04') or $this.startsWith('B01AC22') or $this.startsWith('B01AC05') or $this.startsWith('B01AC25') or $this.startsWith('B01AC24') or $this.startsWith('B01AC19') or $this.startsWith('B01AC11') or $this.startsWith('B01AC21') or $this.startsWith('B01AC06') or $this.startsWith('B01AC15') or $this.startsWith('B01AC08') or $this.startsWith('B01AC10') or $this.startsWith('B01AC18') or $this.startsWith('B01AC07') or $this.startsWith('B01AC03') or $this.startsWith('B01AC23') or $this.startsWith('B01AC01') or $this.startsWith('B01AC02') or $this.startsWith('B01AC26')).anyTrue()",
             "dataType": "boolean"
@@ -2676,7 +2746,7 @@
         },
         {
           "name": "thrombolytic",
-          "description": "Whether thrombolytic drugs/fibrinolytics administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether thrombolytic drugs/fibrinolytics administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('B01AD02') or $this.startsWith('B01AD07') or $this.startsWith('B01AD11') or $this.startsWith('B01AD08') or $this.startsWith('B01AD04') or $this.startsWith('B01AD03') or $this.startsWith('B01AD01') or $this.startsWith('B01AD09') or $this.startsWith('B01AD06') or $this.startsWith('B01AD05')).anyTrue()",
             "dataType": "boolean"
@@ -2691,7 +2761,7 @@
         },
         {
           "name": "bb",
-          "description": "Whether beta blockers administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether beta blockers administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'BB').anyTrue() or (medicationCodes.select($this.startsWith('C07')).anyTrue() and medicationCodes.select($this.startsWith('C07E')).allFalse())",
             "dataType": "boolean"
@@ -2706,7 +2776,7 @@
         },
         {
           "name": "ccb",
-          "description": "Whether calcium channel blockers administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether calcium channel blockers administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'CCB').anyTrue() or (medicationCodes.select($this.startsWith('C08C') or $this.startsWith('C08D') or $this.startsWith('C08E') or $this.startsWith('C08GA')).anyTrue())",
             "dataType": "boolean"
@@ -2721,7 +2791,7 @@
         },
         {
           "name": "digitalis",
-          "description": "Whether digitalis glycosides administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether digitalis glycosides administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Digoxin').anyTrue() or (medicationCodes.select($this.startsWith('C01AA')).anyTrue() and medicationCodes.select($this.startsWith('C01AA09') or $this.startsWith('C01AA52')).allFalse())",
             "dataType": "boolean"
@@ -2736,7 +2806,7 @@
         },
         {
           "name": "antiarrhytmic",
-          "description": "Whether antiarrhythmic drugs administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether antiarrhythmic drugs administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'AAD').anyTrue() or (medicationCodes.select($this.startsWith('C01B')).anyTrue())",
             "dataType": "boolean"
@@ -2751,7 +2821,7 @@
         },
         {
           "name": "inotropes",
-          "description": "Whether inotropes administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether inotropes administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('C01CA') or $this.startsWith('C01CE') or $this.startsWith('C01CX')).anyTrue()",
             "dataType": "boolean"
@@ -2766,7 +2836,7 @@
         },
         {
           "name": "vasodil",
-          "description": "Whether vasodil administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether vasodil administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'VasoD').anyTrue() or (medicationCodes.select($this.startsWith('C01D')).anyTrue())",
             "dataType": "boolean"
@@ -2781,7 +2851,7 @@
         },
         {
           "name": "platelet",
-          "description": "Whether platelet administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether platelet administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'PI').anyTrue() or (medicationCodes.select($this.startsWith('B01AC')).anyTrue())",
             "dataType": "boolean"
@@ -2796,7 +2866,7 @@
         },
         {
           "name": "ll",
-          "description": "Whether ll administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether ll administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Statins').anyTrue() or (medicationCodes.select($this.startsWith('C10AA') or $this.startsWith('C10BA') or $this.startsWith('C10BX') or $this.startsWith('C10AX13') or $this.startsWith('C10AX14') or $this.startsWith('C10AC16') or $this.startsWith('C10AX09')).anyTrue())",
             "dataType": "boolean"
@@ -2811,7 +2881,7 @@
         },
         {
           "name": "ivabradine",
-          "description": "Whether ivabradine administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether ivabradine administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Ivabradine').anyTrue() or (medicationCodes.select($this.startsWith('C01EB17')).anyTrue())",
             "dataType": "boolean"
@@ -2826,7 +2896,7 @@
         },
         {
           "name": "potassium_binders",
-          "description": "Whether potassium_binders administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether potassium_binders administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('V03AE01') or $this.startsWith('V03AE10') or $this.startsWith('V03AE09')).anyTrue()",
             "dataType": "boolean"
@@ -2841,7 +2911,7 @@
         },
         {
           "name": "insulins",
-          "description": "Whether insulins and analogs administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether insulins and analogs administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('A10A')).anyTrue()",
             "dataType": "boolean"
@@ -2856,7 +2926,7 @@
         },
         {
           "name": "oral_antidiabetic",
-          "description": "Whether oral_antidiabetic administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether oral_antidiabetic administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'SGLT2I').anyTrue() or (medicationCodes.select($this.startsWith('A10BA') or $this.startsWith('A10BB') or $this.startsWith('A10BG') or $this.startsWith('A10BF') or $this.startsWith('A10BH') or $this.startsWith('A10BJ') or $this.startsWith('A10BD') or $this.startsWith('A10BX09') or $this.startsWith('A10BK01') or $this.startsWith('A10BX12') or $this.startsWith('A10BK03')).anyTrue())",
             "dataType": "boolean"
@@ -2871,7 +2941,7 @@
         },
         {
           "name": "ari",
-          "description": "Whether ari (drugs to prevent nerve damage in diabetes) administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether ari (drugs to prevent nerve damage in diabetes) administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('A10XA')).anyTrue()",
             "dataType": "boolean"
@@ -2886,7 +2956,7 @@
         },
         {
           "name": "rdoad",
-          "description": "Whether respiratory drugs for obstructive airway diseases, inhalants administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether respiratory drugs for obstructive airway diseases, inhalants administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('R03A') or $this.startsWith('R03B')).anyTrue()",
             "dataType": "boolean"
@@ -2901,7 +2971,7 @@
         },
         {
           "name": "rdoad_syst",
-          "description": "Whether respiratory drugs for obstructive airway diseases, systemic use administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether respiratory drugs for obstructive airway diseases, systemic use administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('R03C') or $this.startsWith('R03D')).anyTrue()",
             "dataType": "boolean"
@@ -2916,7 +2986,7 @@
         },
         {
           "name": "cortico_syst",
-          "description": "Whether corticosteroids systemic administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether corticosteroids systemic administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('H02A') or $this.startsWith('H02BX') or $this.startsWith('H02C')).anyTrue()",
             "dataType": "boolean"
@@ -2931,7 +3001,7 @@
         },
         {
           "name": "antiinfl",
-          "description": "Whether anti-inflammatory drugs administered during the ED visit or in the 48 hours before its end",
+          "description": "Whether anti-inflammatory drugs administered during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('M01AB') or $this.startsWith('M01AX') or $this.startsWith('C01EB16')).anyTrue()",
             "dataType": "boolean"
@@ -2952,17 +3022,19 @@
         "on": {
           "pid": "pid"
         },
-        "duration": "%edWindowStart"
+        "duration": "%edWindowStart",
+        "offset": "%referenceTimePoint + 24h",
+        "allowOffsetAfterReference": true
       },
       "filter": {
         "name": "edWindow",
-        "description": "Only prescriptions started during the ED visit or in the 48 hours before its end. Prescriptions are periods, so without this a prescription started long before the ED visit and still active would also fall in the window.",
+        "description": "Only prescriptions started during the visit or from 48 hours before to 24 hours after the reference time point. Prescriptions are periods, so without this a prescription started long before the ED visit and still active would also fall in the window.",
         "filter": "startTime >= %edWindowStart"
       },
       "feature": [
         {
           "name": "rasi",
-          "description": "Whether renin–angiotensin system inhibitor prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether renin–angiotensin system inhibitor prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'RASi').anyTrue() or (medicationCodes.select($this.startsWith('C09AA') or $this.startsWith('C09B') or $this.startsWith('C09CA') or $this.startsWith('C09D') or $this.startsWith('C09X')).anyTrue())",
             "dataType": "boolean"
@@ -2977,7 +3049,7 @@
         },
         {
           "name": "arni",
-          "description": "Whether angiotensin receptor-neprilysin inhibitor (ARNi) prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin receptor-neprilysin inhibitor (ARNi) prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ARNI').anyTrue() or (medicationCodes.select($this = 'C09DX04').anyTrue())",
             "dataType": "boolean"
@@ -2992,7 +3064,7 @@
         },
         {
           "name": "acei",
-          "description": "Whether angiotensin-converting enzyme (ACE)-inhibitors prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin-converting enzyme (ACE)-inhibitors prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ACEI').anyTrue() or (medicationCodes.select($this.startsWith('C09AA') or $this.startsWith('C09BA') or $this.startsWith('C09BB') or $this.startsWith('C09BX')).anyTrue())",
             "dataType": "boolean"
@@ -3007,7 +3079,7 @@
         },
         {
           "name": "arb",
-          "description": "Whether angiotensin receptor blocker (ARB) prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether angiotensin receptor blocker (ARB) prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'ARB').anyTrue() or (medicationCodes.select($this.startsWith('C09C') or $this.startsWith('C09D')).anyTrue())",
             "dataType": "boolean"
@@ -3022,7 +3094,7 @@
         },
         {
           "name": "mra",
-          "description": "Whether mineralcorticoid receptor antagonist prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether mineralcorticoid receptor antagonist prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'MRA').anyTrue() or (medicationCodes.select($this.startsWith('C03DA') or $this.startsWith('C03EA') or $this.startsWith('C03EB')).anyTrue())",
             "dataType": "boolean"
@@ -3037,7 +3109,7 @@
         },
         {
           "name": "diuretics",
-          "description": "Whether diuretics prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether diuretics prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Diuretics').anyTrue() or (medicationCodes.select($this.startsWith('C03BA82')).allFalse() and medicationCodes.select($this.startsWith('C03A') or $this.startsWith('C03D') or $this.startsWith('C03E') or $this.startsWith('C03XA') or $this.startsWith('C03BA') or $this.startsWith('C03BB') or $this.startsWith('C03CA') or $this.startsWith('C03CB') or $this.startsWith('C03CC') or $this.startsWith('C03CX') or $this.startsWith('C07BA') or $this.startsWith('C07BB') or $this.startsWith('C07CA') or $this.startsWith('C07CB') or $this.startsWith('C07CG') or $this.startsWith('C07DZ') or $this.startsWith('C07DB') or $this.startsWith('C08GA') or $this.startsWith('C09BA') or $this.startsWith('C09BX') or $this.startsWith('C09DA') or $this.startsWith('C09DX') or $this.startsWith('C02LA') or $this.startsWith('C02LB') or $this.startsWith('C02LC') or $this.startsWith('C02LG') or $this.startsWith('C02LK') or $this.startsWith('C02LL') or $this.startsWith('C02LX')).anyTrue())",
             "dataType": "boolean"
@@ -3052,7 +3124,7 @@
         },
         {
           "name": "diuretics_loop",
-          "description": "Whether Loop diuretics prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether Loop diuretics prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'LD').anyTrue() or (medicationCodes.select($this.startsWith('C03CA')).anyTrue())",
             "dataType": "boolean"
@@ -3067,7 +3139,7 @@
         },
         {
           "name": "anti_coag",
-          "description": "Whether anticoagulant agents prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether anticoagulant agents prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'OAC').anyTrue() or (medicationCodes.select($this.startsWith('B01AA') or $this.startsWith('B01AB') or $this.startsWith('B01AX04') or $this.startsWith('B01AX05') or $this.startsWith('B01AF') or $this.startsWith('B01AE') or $this.startsWith('B01AX01') or $this.startsWith('B01AD12') or $this.startsWith('B01AB02')).anyTrue())",
             "dataType": "boolean"
@@ -3082,7 +3154,7 @@
         },
         {
           "name": "anti_plat",
-          "description": "Whether antiplatelet agents prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether antiplatelet agents prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('B01AC13') or $this.startsWith('B01AC17') or $this.startsWith('B01AC16') or $this.startsWith('B01AC04') or $this.startsWith('B01AC22') or $this.startsWith('B01AC05') or $this.startsWith('B01AC25') or $this.startsWith('B01AC24') or $this.startsWith('B01AC19') or $this.startsWith('B01AC11') or $this.startsWith('B01AC21') or $this.startsWith('B01AC06') or $this.startsWith('B01AC15') or $this.startsWith('B01AC08') or $this.startsWith('B01AC10') or $this.startsWith('B01AC18') or $this.startsWith('B01AC07') or $this.startsWith('B01AC03') or $this.startsWith('B01AC23') or $this.startsWith('B01AC01') or $this.startsWith('B01AC02') or $this.startsWith('B01AC26')).anyTrue()",
             "dataType": "boolean"
@@ -3097,7 +3169,7 @@
         },
         {
           "name": "thrombolytic",
-          "description": "Whether thrombolytic drugs/fibrinolytics prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether thrombolytic drugs/fibrinolytics prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('B01AD02') or $this.startsWith('B01AD07') or $this.startsWith('B01AD11') or $this.startsWith('B01AD08') or $this.startsWith('B01AD04') or $this.startsWith('B01AD03') or $this.startsWith('B01AD01') or $this.startsWith('B01AD09') or $this.startsWith('B01AD06') or $this.startsWith('B01AD05')).anyTrue()",
             "dataType": "boolean"
@@ -3112,7 +3184,7 @@
         },
         {
           "name": "bb",
-          "description": "Whether beta blockers prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether beta blockers prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'BB').anyTrue() or (medicationCodes.select($this.startsWith('C07')).anyTrue() and medicationCodes.select($this.startsWith('C07E')).allFalse())",
             "dataType": "boolean"
@@ -3127,7 +3199,7 @@
         },
         {
           "name": "ccb",
-          "description": "Whether calcium channel blockers prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether calcium channel blockers prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'CCB').anyTrue() or (medicationCodes.select($this.startsWith('C08C') or $this.startsWith('C08D') or $this.startsWith('C08E') or $this.startsWith('C08GA')).anyTrue())",
             "dataType": "boolean"
@@ -3142,7 +3214,7 @@
         },
         {
           "name": "digitalis",
-          "description": "Whether digitalis glycosides prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether digitalis glycosides prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Digoxin').anyTrue() or (medicationCodes.select($this.startsWith('C01AA')).anyTrue() and medicationCodes.select($this.startsWith('C01AA09') or $this.startsWith('C01AA52')).allFalse())",
             "dataType": "boolean"
@@ -3157,7 +3229,7 @@
         },
         {
           "name": "antiarrhytmic",
-          "description": "Whether antiarrhythmic drugs prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether antiarrhythmic drugs prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'AAD').anyTrue() or (medicationCodes.select($this.startsWith('C01B')).anyTrue())",
             "dataType": "boolean"
@@ -3172,7 +3244,7 @@
         },
         {
           "name": "inotropes",
-          "description": "Whether inotropes prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether inotropes prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('C01CA') or $this.startsWith('C01CE') or $this.startsWith('C01CX')).anyTrue()",
             "dataType": "boolean"
@@ -3187,7 +3259,7 @@
         },
         {
           "name": "vasodil",
-          "description": "Whether vasodil prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether vasodil prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'VasoD').anyTrue() or (medicationCodes.select($this.startsWith('C01D')).anyTrue())",
             "dataType": "boolean"
@@ -3202,7 +3274,7 @@
         },
         {
           "name": "platelet",
-          "description": "Whether platelet prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether platelet prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'PI').anyTrue() or (medicationCodes.select($this.startsWith('B01AC')).anyTrue())",
             "dataType": "boolean"
@@ -3217,7 +3289,7 @@
         },
         {
           "name": "ll",
-          "description": "Whether ll prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether ll prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Statins').anyTrue() or (medicationCodes.select($this.startsWith('C10AA') or $this.startsWith('C10BA') or $this.startsWith('C10BX') or $this.startsWith('C10AX13') or $this.startsWith('C10AX14') or $this.startsWith('C10AC16') or $this.startsWith('C10AX09')).anyTrue())",
             "dataType": "boolean"
@@ -3232,7 +3304,7 @@
         },
         {
           "name": "ivabradine",
-          "description": "Whether ivabradine prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether ivabradine prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'Ivabradine').anyTrue() or (medicationCodes.select($this.startsWith('C01EB17')).anyTrue())",
             "dataType": "boolean"
@@ -3247,7 +3319,7 @@
         },
         {
           "name": "potassium_binders",
-          "description": "Whether potassium_binders prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether potassium_binders prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('V03AE01') or $this.startsWith('V03AE10') or $this.startsWith('V03AE09')).anyTrue()",
             "dataType": "boolean"
@@ -3262,7 +3334,7 @@
         },
         {
           "name": "insulins",
-          "description": "Whether insulins and analogs prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether insulins and analogs prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('A10A')).anyTrue()",
             "dataType": "boolean"
@@ -3277,7 +3349,7 @@
         },
         {
           "name": "oral_antidiabetic",
-          "description": "Whether oral_antidiabetic prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether oral_antidiabetic prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationGroups.select($this = 'SGLT2I').anyTrue() or (medicationCodes.select($this.startsWith('A10BA') or $this.startsWith('A10BB') or $this.startsWith('A10BG') or $this.startsWith('A10BF') or $this.startsWith('A10BH') or $this.startsWith('A10BJ') or $this.startsWith('A10BD') or $this.startsWith('A10BX09') or $this.startsWith('A10BK01') or $this.startsWith('A10BX12') or $this.startsWith('A10BK03')).anyTrue())",
             "dataType": "boolean"
@@ -3292,7 +3364,7 @@
         },
         {
           "name": "ari",
-          "description": "Whether ari (drugs to prevent nerve damage in diabetes) prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether ari (drugs to prevent nerve damage in diabetes) prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('A10XA')).anyTrue()",
             "dataType": "boolean"
@@ -3307,7 +3379,7 @@
         },
         {
           "name": "rdoad",
-          "description": "Whether respiratory drugs for obstructive airway diseases, inhalants prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether respiratory drugs for obstructive airway diseases, inhalants prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('R03A') or $this.startsWith('R03B')).anyTrue()",
             "dataType": "boolean"
@@ -3322,7 +3394,7 @@
         },
         {
           "name": "rdoad_syst",
-          "description": "Whether respiratory drugs for obstructive airway diseases, systemic use prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether respiratory drugs for obstructive airway diseases, systemic use prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('R03C') or $this.startsWith('R03D')).anyTrue()",
             "dataType": "boolean"
@@ -3337,7 +3409,7 @@
         },
         {
           "name": "cortico_syst",
-          "description": "Whether corticosteroids systemic prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether corticosteroids systemic prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('H02A') or $this.startsWith('H02BX') or $this.startsWith('H02C')).anyTrue()",
             "dataType": "boolean"
@@ -3352,7 +3424,7 @@
         },
         {
           "name": "antiinfl",
-          "description": "Whether anti-inflammatory drugs prescribed during the ED visit or in the 48 hours before its end",
+          "description": "Whether anti-inflammatory drugs prescribed during the visit or from 48 hours before to 24 hours after the reference time point",
           "value": {
             "path": "medicationCodes.select($this.startsWith('M01AB') or $this.startsWith('M01AX') or $this.startsWith('C01EB16')).anyTrue()",
             "dataType": "boolean"
@@ -4253,6 +4325,62 @@
           ]
         }
       ]
+    },
+    {
+      "url": "https://datatools4heart.eu/feature-groups/encounters",
+      "join": {
+        "on": {
+          "pid": "pid"
+        },
+        "duration": "%eventTime - 25h"
+      },
+      "filter": {
+        "name": "linkedEdVisit",
+        "description": "ED visits of the same patient that started before the row's encounter and ended at most 24 hours before its start (or after it, when they overlap). Same link as the population's case 2. Only meaningful for hospitalization rows; used by entryPath, emsTransport and admissionSource. The join reaches 25 hours back because its lower bound is strict (end > limit); the filter applies the exact, inclusive 24-hour limit.",
+        "filter": "encounterClass = 'EMER' and startTime <= %eventTime and iif(endTime.exists(), endTime, startTime) >= %eventTime - 24 hours"
+      },
+      "feature": [
+        {
+          "name": "linked",
+          "visible": false,
+          "description": "Whether an ED visit of the same patient precedes the row's hospitalization (case 2). Used by entryPath.",
+          "value": {
+            "path": "true",
+            "dataType": "boolean"
+          },
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "any"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "transportationType",
+          "visible": false,
+          "description": "Transportation type recorded on the linked ED visit (the most recent one if several). Used by emsTransport.",
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "last"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "admissionSource",
+          "visible": false,
+          "description": "Admission source recorded on the linked ED visit (the most recent one if several). Used by admissionSource.",
+          "temporalAgg": [
+            {
+              "aggOp": [
+                "last"
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "outcome": [
@@ -4266,8 +4394,8 @@
       },
       "filter": {
         "name": "HF",
-        "description": "Filter the hospitalizations due to heart failure.",
-        "filter": "primaryReasonCodes.select($this.startsWith('I50') or $this.startsWith('I11.0') or $this.startsWith('I13.0') or $this.startsWith('I13.2') or $this.startsWith('I26.0')).anyTrue()"
+        "description": "Filter the hospitalizations due to heart failure. Diagnoses of the row's own encounter (the index hospitalization in cases 2 and 3) are excluded, so the index stay is never counted as its own rehospitalization, even when its diagnoses are dated at discharge.",
+        "filter": "(primaryReasonCodes.select($this.startsWith('I50') or $this.startsWith('I11.0') or $this.startsWith('I13.0') or $this.startsWith('I13.2') or $this.startsWith('I26.0')).anyTrue()) and encounterRef != ('Encounter/' & encounterId)"
       },
       "feature": [
         {
@@ -4364,8 +4492,8 @@
       },
       "filter": {
         "name": "CV",
-        "description": "Filter the hospitalizations due to any cardiovascular condition.",
-        "filter": "primaryReasonCodes.select($this.startsWith('I') or $this.startsWith('G45') or $this.startsWith('J81') or $this.startsWith('K76.1') or $this.startsWith('R57')).anyTrue()"
+        "description": "Filter the hospitalizations due to any cardiovascular condition. Diagnoses of the row's own encounter (the index hospitalization in cases 2 and 3) are excluded, so the index stay is never counted as its own rehospitalization, even when its diagnoses are dated at discharge.",
+        "filter": "(primaryReasonCodes.select($this.startsWith('I') or $this.startsWith('G45') or $this.startsWith('J81') or $this.startsWith('K76.1') or $this.startsWith('R57')).anyTrue()) and encounterRef != ('Encounter/' & encounterId)"
       },
       "feature": [
         {
@@ -4462,8 +4590,8 @@
       },
       "filter": {
         "name": "nonCV",
-        "description": "Filter the hospitalizations due to any non-cardiovascular condition.",
-        "filter": "primaryReasonCodes.select($this.startsWith('I') or $this.startsWith('G45') or $this.startsWith('J81') or $this.startsWith('K76.1') or $this.startsWith('R57')).anyFalse()"
+        "description": "Filter the hospitalizations due to any non-cardiovascular condition. Diagnoses of the row's own encounter (the index hospitalization in cases 2 and 3) are excluded, so the index stay is never counted as its own rehospitalization, even when its diagnoses are dated at discharge.",
+        "filter": "(primaryReasonCodes.select($this.startsWith('I') or $this.startsWith('G45') or $this.startsWith('J81') or $this.startsWith('K76.1') or $this.startsWith('R57')).anyFalse()) and encounterRef != ('Encounter/' & encounterId)"
       },
       "feature": [
         {
@@ -4560,8 +4688,8 @@
       },
       "filter": {
         "name": "renal",
-        "description": "Filter the hospitalizations due to any renal complication.",
-        "filter": "primaryReasonCodes.select($this.startsWith('N18') or $this.startsWith('N19') or $this.startsWith('Z99.2') or $this.startsWith('Z49')).anyTrue()"
+        "description": "Filter the hospitalizations due to any renal complication. Diagnoses of the row's own encounter (the index hospitalization in cases 2 and 3) are excluded, so the index stay is never counted as its own rehospitalization, even when its diagnoses are dated at discharge.",
+        "filter": "(primaryReasonCodes.select($this.startsWith('N18') or $this.startsWith('N19') or $this.startsWith('Z99.2') or $this.startsWith('Z49')).anyTrue()) and encounterRef != ('Encounter/' & encounterId)"
       },
       "feature": [
         {
@@ -4996,7 +5124,7 @@
         },
         {
           "alias": "cr",
-          "featureNamePattern": "lab_results_creatBS_value_pEWS_last"
+          "featureNamePattern": "lab_results_creatBS_value_pEWS_first"
         }
       ],
       "valueExpr": {
@@ -5024,7 +5152,7 @@
       "combinedFeatures": [
         {
           "alias": "egfrCategory",
-          "featureNamePattern": "ckd_severity_categorizedValue_pEWS"
+          "featureNamePattern": "ckd_severity_categorizedValue_pEWS_first"
         },
         {
           "alias": "scCategory",
@@ -5033,6 +5161,42 @@
       ],
       "valueExpr": {
         "path": "iif(%scCategory.exists(),%scCategory, %egfrCategory)",
+        "dataType": "string"
+      }
+    },
+    {
+      "name": "emsTransport",
+      "description": "Whether the patient arrived by Emergency Medical Services (EMS). For case 2 rows (hospitalization after an ED visit) it is taken from the linked ED visit, where the arrival is recorded; if that visit has no transportation type, the hospitalization's own value is used. For cases 1 and 3 it is the row's own encounter. In cohorts where transportation-type information is captured, a missing value defaults to \"no\"; in cohorts where no patient has transportation-type information at all, a missing value is randomly assigned \"yes\" or \"no\".",
+      "combinedFeatures": [
+        {
+          "alias": "edTransport",
+          "featureNamePattern": "encounters_linkedEdVisit_transportationType_*"
+        },
+        {
+          "alias": "own",
+          "featureNamePattern": "encounters_emsTransport"
+        }
+      ],
+      "valueExpr": {
+        "path": "iif(%edTransport.exists(), %edTransport = 'ems-transport', %own)",
+        "dataType": "boolean"
+      }
+    },
+    {
+      "name": "admissionSource",
+      "description": "Admission source. For case 2 rows (hospitalization after an ED visit) it is taken from the linked ED visit; if that visit has none, the hospitalization's own value is used. For cases 1 and 3 it is the row's own encounter.",
+      "combinedFeatures": [
+        {
+          "alias": "edSource",
+          "featureNamePattern": "encounters_linkedEdVisit_admissionSource_*"
+        },
+        {
+          "alias": "own",
+          "featureNamePattern": "encounters_admissionSource"
+        }
+      ],
+      "valueExpr": {
+        "path": "iif(%edSource.exists(), %edSource, %own)",
         "dataType": "string"
       }
     },
@@ -5074,7 +5238,7 @@
         },
         {
           "alias": "ems",
-          "featureNamePattern": "encounters_emsTransport"
+          "featureNamePattern": "emsTransport"
         },
         {
           "alias": "troponin",
@@ -5088,7 +5252,7 @@
     },
     {
       "name": "identifiedFromEdVisit",
-      "description": "Encounter identified from the ED visit or via the post-ED hospitalization, i.e. which study 2 eligibility rule the Emergency Department visit qualifies through. True (Rule A): a heart failure encounter diagnosis is coded on the Emergency Department encounter itself. False (Rule B): no heart failure diagnosis is coded on the Emergency Department encounter, so the visit qualifies only through a heart failure encounter diagnosis registered within the 2 days before or the 2 days after the end of the visit (e.g. coded at the hospital stay that followed it). A visit meeting both rules is reported as Rule A.",
+      "description": "Which heart failure rule the row qualifies through. True (rule A): a heart failure encounter diagnosis is coded on the row's own encounter (the ED visit in case 1, the hospitalization in cases 2 and 3). False (rule B): it qualifies only through a heart failure encounter diagnosis registered within the 2 days before or after the reference time point (the end of the ED visit, or the start of the hospitalization). A row meeting both rules is reported as rule A. Use entryPath for the ED visit / hospitalization case.",
       "combinedFeatures": [
         {
           "alias": "hfOnEd",
@@ -5098,6 +5262,24 @@
       "valueExpr": {
         "path": "%hfOnEd.exists() and %hfOnEd",
         "dataType": "boolean"
+      }
+    },
+    {
+      "name": "entryPath",
+      "description": "Which of the three study 2 cases the row is. 'edVisit' (case 1): an ED visit not followed by a hospitalization within 24 hours. 'admissionAfterEdVisit' (case 2): a hospitalization starting during an ED visit or within 24 hours after its end. 'admissionFromEd' (case 3): a hospitalization with admission source ED and no such ED visit recorded.",
+      "combinedFeatures": [
+        {
+          "alias": "cls",
+          "featureNamePattern": "encounters_encounterClass"
+        },
+        {
+          "alias": "linked",
+          "featureNamePattern": "encounters_linkedEdVisit_linked_*"
+        }
+      ],
+      "valueExpr": {
+        "path": "iif(%cls = 'EMER', 'edVisit', iif(%linked.exists() and %linked, 'admissionAfterEdVisit', 'admissionFromEd'))",
+        "dataType": "string"
       }
     }
   ]
